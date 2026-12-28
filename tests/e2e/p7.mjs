@@ -160,6 +160,43 @@ test("K-8 config.jsonc tab refuses invalid JSONC with line and column; file unch
   if (readFileSync(cfg, "utf8") !== before) throw new Error("file changed");
 }, () => fixture("k8.md", "x\n"));
 
+test("K-13 Customize edits survive their own saves: two new snippets, Add as inline keeps the body", async (s) => {
+  const card = (i, sel) => `document.querySelectorAll('.scrim-cz-card')[${i}].querySelector('${sel}')`;
+  const status = () => js(s, "return document.querySelector('.scrim-cz-status').textContent");
+  const addSnippet = () => js(s, "[...document.querySelectorAll('.scrim-preferences-button')].find((b) => b.textContent === 'Add Snippet').click(); return true");
+  const typeInto = async (sel, text) => {
+    await waitFor(() => js(s, `const f = ${sel}; f.focus(); return document.activeElement === f`), "field focused");
+    await typeText(s, text);
+  };
+  try {
+    await ready(s);
+    await js(s, "window.__scrim.preferences.open('customize'); return true");
+    await waitFor(() => js(s, "return !!document.querySelector('.scrim-cz-snippets')"), "Customize");
+    await addSnippet();
+    await typeInto(card(0, ".scrim-cz-name"), "Foo");
+    await typeInto(card(0, ".scrim-cz-bodyfield"), "<foo>$0</foo>");
+    // Slower than the 400 ms save and its echoes, like a person.
+    await sleep(1500);
+    await waitFor(async () => (await status()) === "Saved", "first save");
+    await js(s, `[...${card(0, ".scrim-cz-warn")}.querySelectorAll('button')].find((b) => b.textContent === 'Add as inline').click(); return true`);
+    await sleep(1500);
+    const body = await js(s, `return ${card(0, ".scrim-cz-bodyfield")}.value`);
+    if (body !== "<foo>$0</foo>") throw new Error(`body after Add as inline: ${JSON.stringify(body)}`);
+    const tags = await js(s, "return document.querySelector('.scrim-cz-tags-inline').value");
+    if (tags !== "foo") throw new Error(`inline tags field: ${JSON.stringify(tags)}`);
+    await addSnippet();
+    await typeInto(card(1, ".scrim-cz-name"), "Bar");
+    await sleep(1500);
+    await waitFor(async () => (await status()) === "Saved", `saved (status ${await status()})`);
+    const saved = JSON.parse(readFileSync(localFile(), "utf8"));
+    const want = { snippets: [{ name: "Foo", key: "", body: "<foo>$0</foo>" }, { name: "Bar", key: "", body: "" }], inline: ["foo"] };
+    const got = { snippets: saved.snippets.map((x) => ({ name: x.name, key: x.key, body: x.body })), inline: saved.customHTMLTags.inline };
+    if (JSON.stringify(got) !== JSON.stringify(want)) throw new Error(`local.json: ${JSON.stringify(got)}`);
+  } finally {
+    clearLocal();
+  }
+}, withLocal({}, () => fixture("k13.md", "x\n")));
+
 test("K-9 unregistered <yuki> in a body warns; Add as inline registers it", async (s) => {
   try {
     await ready(s);

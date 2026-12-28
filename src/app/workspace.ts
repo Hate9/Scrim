@@ -18,7 +18,7 @@ export interface WorkspaceHooks {
   isDirty(): boolean;
   path(): string | null;
   save(): Promise<boolean>;
-  notice(text: string | null, buttons?: [string, () => void][]): void;
+  notice(text: string | null, buttons?: [string, () => void][], onClose?: () => void): void;
   setting<T>(key: string, fallback: T): T;
   title(): string;
   markSaved(): void;
@@ -110,7 +110,13 @@ export function startAutosaveAndRecovery(editor: Editor, hooks: WorkspaceHooks) 
 export async function offerRecovery(hooks: WorkspaceHooks, show: (drafts: DraftMeta[]) => void) {
   const drafts = await ipc.recoveryList();
   if (!drafts.length) return;
-  hooks.notice(`Recovered ${drafts.length} unsaved document${drafts.length > 1 ? "s" : ""}.`, [["Show", () => show(drafts)]]);
+  // Closing the notice discards them (kept 7 days in recovery/discarded/). Re-listed first:
+  // a draft opened from "Show" belongs to its window now and drops out of the list.
+  const discard = async () => {
+    const left = new Set((await ipc.recoveryList()).map((d) => d.id));
+    for (const d of drafts) if (left.has(d.id)) await ipc.recoveryDiscard(d.id);
+  };
+  hooks.notice(`Recovered ${drafts.length} unsaved document${drafts.length > 1 ? "s" : ""}.`, [["Show", () => show(drafts)]], () => void discard());
 }
 
 /** The recovery list: open, compare, or discard each draft. */

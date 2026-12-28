@@ -187,6 +187,8 @@ export class CustomizePane {
   private saveTimer = 0;
   private pendingSave = false;
   private snippetsDrawn = false;
+  /** the file changed while a field here had focus */
+  private staleFromDisk = false;
 
   constructor(private hooks: CustomizeHooks) {
     this.css = new FileTab(
@@ -218,13 +220,20 @@ export class CustomizePane {
     this.css.onDirty = () => this.renderTabs();
     this.config.onDirty = () => this.renderTabs();
     this.root.append(this.tabs, this.body);
-    hooks.local.onChange.push(() => {
+    hooks.local.onChange.push((incoming) => {
       // An external edit (or another window): take it unless this pane has edits pending.
-      if (!this.pendingSave) {
-        this.data = null;
-        this.snippetsDrawn = false;
-        if (this.tab === "snippets" && this.root.isConnected && !this.root.contains(document.activeElement)) this.renderSnippets();
+      // Our own save comes back here too; ignore that echo, or the cards' closures would
+      // keep editing an object no longer saved (lost "Add Snippet", wrong deletes).
+      if (this.pendingSave || (this.data && sameLocal(this.data, incoming))) return;
+      if (this.snippetsTab.contains(document.activeElement)) {
+        // Redrawing would drop the focused field; take the change once focus leaves.
+        this.staleFromDisk = true;
+        return;
       }
+      this.reloadSnippets();
+    });
+    this.snippetsTab.addEventListener("focusout", (e) => {
+      if (this.staleFromDisk && !this.snippetsTab.contains(e.relatedTarget as Node | null)) queueMicrotask(() => this.staleFromDisk && !this.pendingSave && this.reloadSnippets());
     });
     void listen("scrim://themes-changed", () => void this.css.changedOnDisk());
     void listen("scrim://config-changed", () => void this.config.changedOnDisk());
@@ -277,6 +286,13 @@ export class CustomizePane {
 
   // ---- Tab 1 ---------------------------------------------------------------------------
 
+  private reloadSnippets() {
+    this.staleFromDisk = false;
+    this.data = null;
+    this.snippetsDrawn = false;
+    if (this.tab === "snippets" && this.root.isConnected) this.renderSnippets();
+  }
+
   private edit(): LocalData {
     if (!this.data) this.data = structuredClone(this.hooks.local.data);
     return this.data;
@@ -287,14 +303,19 @@ export class CustomizePane {
     this.renderTabs();
     this.status("Saving…");
     clearTimeout(this.saveTimer);
-    this.saveTimer = window.setTimeout(() => void this.flush(), 400);
+    this.staleFromDisk = false;
+    this.saveTimer = window.setTimeout(() => {
+      this.saveTimer = 0;
+      void this.flush();
+    }, 400);
   }
 
   private async flush() {
     if (!this.data) return;
     try {
       await this.hooks.local.save(this.data);
-      this.pendingSave = false;
+      // Edits made while saving have their own save queued: still pending.
+      if (!this.saveTimer) this.pendingSave = false;
       this.status("Saved");
     } catch (e) {
       this.status(String(e), true);
@@ -486,6 +507,12 @@ export class CustomizePane {
     card.append(row, warn, body);
     return card;
   }
+}
+
+/** Same snippets, tags and picker key. */
+function sameLocal(a: LocalData, b: LocalData): boolean {
+  const pick = (d: LocalData) => JSON.stringify([d.snippets.map((s) => [s.name, s.key, s.body]), d.customHTMLTags.inline, d.customHTMLTags.block, d.pickerKey]);
+  return pick(a) === pick(b);
 }
 
 /** config.jsonc keys that only apply at startup. */

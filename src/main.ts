@@ -102,8 +102,12 @@ const state = {
   imageFolder: null as string | null,
 };
 
-/** The bar at the top of the editor area, optionally with buttons. */
-function showNotice(text: string | null, buttons: [string, () => void][] = []) {
+/** what the close button does besides hiding the current notice */
+let noticeOnClose: (() => void) | null = null;
+
+/** The bar at the top of the editor area, optionally with buttons and a close action. */
+function showNotice(text: string | null, buttons: [string, () => void][] = [], onClose?: () => void) {
+  noticeOnClose = onClose ?? null;
   notice.hidden = !text;
   noticeText.textContent = text ?? "";
   const box = document.getElementById("notice-buttons")!;
@@ -131,7 +135,11 @@ function setSetting(key: string, value: unknown) {
   settings = { ...settings, [key]: value };
   void ipc.setSetting(key, value);
 }
-document.getElementById("notice-close")!.addEventListener("click", () => showNotice(null));
+document.getElementById("notice-close")!.addEventListener("click", () => {
+  const run = noticeOnClose;
+  showNotice(null);
+  run?.();
+});
 
 function dirname(p: string): string {
   const i = Math.max(p.lastIndexOf("/"), p.lastIndexOf("\\"));

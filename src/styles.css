@@ -180,6 +180,35 @@ body.scrim-no-heading-hint #write :is(h1, h2, h3, h4, h5, h6).md-focus::before {
   font-size: 16px;
   cursor: pointer;
 }
+/* The close mark is drawn, not the × glyph: where a font puts × varies (high in
+   WebKitGTK), and the drawn lines sit where we put them. The "×" text stays
+   for the accessible name's fallback and the Q-029 test. */
+#notice-close {
+  position: relative;
+  align-self: stretch;
+  width: 22px;
+  padding: 0;
+  font-size: 0;
+  flex: none;
+}
+#notice-close::before,
+#notice-close::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  /* 1 px below center: the eye centers on the labels' lowercase, not their capitals */
+  top: calc(50% + 1px);
+  width: 14px;
+  height: 1.5px;
+  background: currentColor;
+  border-radius: 1px;
+}
+#notice-close::before {
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+#notice-close::after {
+  transform: translate(-50%, -50%) rotate(-45deg);
+}
 
 /* Drop indicator line (6.3) */
 .scrim-drop-line {
